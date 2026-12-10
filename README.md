@@ -1,28 +1,32 @@
-# Unity Ads Test Tool (Android)
+# Unity Lab — Ads Test Dashboard (Android)
 
-A small Android app for validating a Unity Ads integration using **Test Mode only**.
+A neon-dark Android utility for testing your own Unity Ads integration with Unity Ads SDK 4.22.0.
 
 ## Features
-- Enter your Android Unity Game ID and Ad Unit ID.
-- Initialize the Unity Ads SDK with `testMode = true` (hard-coded; there is no live-ad toggle).
-- Load and show a test ad from inside this app.
-- Read SDK callbacks for initialization, load, show, completion, skip, and errors.
-- GitHub Actions builds a debug APK and uploads it as a workflow artifact.
+- Android Game ID and Rewarded Ad Unit ID fields.
+- Neon dashboard with session status, counters and activity log.
+- Start / Stop test session.
+- Unity Ads initialization with Test Mode hard-coded to ON.
+- Loads and presents test inventory through the Unity Ads SDK.
+- When the SDK reports that an ad has ended, waits 3 seconds and requests the next test ad while the test session remains active.
+- Manual single-ad load/show controls.
 
-## Important
-This is an integration test utility, not an ad-viewing or revenue-generation bot. It does not click ads, create artificial impressions, automate ads in other apps, or force-close ads. Use it only to test your own Unity Ads integration. Test mode prevents test activity from affecting live ad metrics. See [Unity's Android SDK guide](https://docs.unity.com/en-us/ads-android/4.22.0/sdk-integration) and [API reference](https://docs.unity.com/en-us/grow/ads/android-sdk/android-api).
+## Test-only behavior
+This app initializes Unity Ads with `testMode = true`. It has no production-ad toggle, automated ad clicking, accessibility-based screen interaction, screen capture, or forced ad dismissal. The Unity SDK and its ad UI control presentation and close/completion flow. The repeat cycle is for test inventory and integration QA only; stop it at any time.
 
-## Build the APK
-1. Open the **Actions** tab in this repository.
-2. Select **Build Android APK**.
-3. Tap **Run workflow** (or push a commit to `main`).
-4. Open the completed workflow run and download the `Unity-Ads-Test-Tool-debug` artifact.
-5. Extract the ZIP to get `app-debug.apk`.
+Do not use this tool to generate artificial production impressions or revenue.
 
-## Use
-1. Install the APK on an Android device with internet access.
-2. Enter the Android Game ID from your Unity Dashboard.
-3. Enter the matching Ad Unit ID.
-4. Tap **Initialize (Test Mode)**, then **Load Test Ad**, then **Show Test Ad**.
+## Build APK
+GitHub Actions builds `app-debug.apk` on each push to `main`.
+1. Open the repository Actions tab.
+2. Select the latest **Build Android APK** run.
+3. Wait for a green successful status.
+4. Download artifact **Unity-Ads-Test-Tool-debug** and extract `app-debug.apk`.
 
-The app records completion and skip callbacks. It cannot force an ad to close; the SDK/ad controls that behavior.
+## Setup
+1. In Unity Dashboard, copy your Android Game ID and matching Rewarded Ad Unit ID.
+2. Install the APK on an Android test device with internet access.
+3. Paste both IDs and tap **START TEST SESSION**.
+4. Use the ad's own controls to close or complete each test ad. When the SDK sends its completion callback, the next test ad is requested after a 3-second countdown.
+
+The app does not click ads or automate production-ad viewing.
