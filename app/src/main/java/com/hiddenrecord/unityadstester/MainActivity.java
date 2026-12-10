@@ -4,342 +4,80 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.graphics.Typeface;
 import android.graphics.Color;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
-import android.content.res.ColorStateList;
-import android.content.Context;
-import android.content.Intent;
-import android.media.projection.MediaProjectionManager;
-import android.view.accessibility.AccessibilityManager;
-import android.accessibilityservice.AccessibilityServiceInfo;
-import android.provider.Settings;
-
-import com.unity3d.ads.UnityAds;
-import com.unity3d.ads.UnityAdsLoadOptions;
-import com.unity3d.ads.UnityAdsShowOptions;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.widget.*;
+import com.unity3d.ads.*;
 import com.unity3d.ads.IUnityAdsInitializationListener;
 import com.unity3d.ads.IUnityAdsLoadListener;
 import com.unity3d.ads.IUnityAdsShowListener;
 
 public class MainActivity extends Activity {
-    private EditText gameIdInput, adUnitInput;
-    private TextView status, log, countsView;
-    private Button initButton, loadButton, showButton, mockButton, stopButton, accessibilityButton, screenCaptureButton;
-    private TextView permissionStatus;
-    private static final int SCREEN_CAPTURE_REQUEST = 7401;
-    private boolean screenCaptureApproved = false;
-    private boolean initialized = false, initializing = false, adLoaded = false, adShowing = false;
-    private boolean mockRunning = false;
-    private int completed = 0, skipped = 0, failed = 0, mockCount = 0;
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private static final int BG=Color.rgb(8,12,24), PANEL=Color.rgb(17,25,43), TEXT=Color.rgb(239,245,255), MUTED=Color.rgb(145,162,187), CYAN=Color.rgb(51,221,218), PURPLE=Color.rgb(143,103,255), GREEN=Color.rgb(87,220,151), RED=Color.rgb(255,104,124);
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private EditText gameIdField,adUnitField;
+    private TextView statusText,statusDetail,countdownText,shownText,completeText,errorText,logText;
+    private Button startButton,stopButton,loadButton,showButton;
+    private boolean initialized=false,initializing=false,loaded=false,showing=false,cycleRunning=false;
+    private int shown=0,completed=0,errors=0;
+    private String currentGameId="",currentAdUnit="";
+    private final Runnable nextAd=()->{if(cycleRunning) loadAd(true);};
 
-    private final Runnable mockCycle = new Runnable() {
-        @Override public void run() {
-            if (!mockRunning) return;
-            setStatus("Mock Ad Playing…");
-            append("Mock ad " + (mockCount + 1) + " started (simulation only).");
-            handler.postDelayed(() -> {
-                if (!mockRunning) return;
-                mockCount++;
-                setStatus("Mock Ad Auto-Closed • simulation");
-                append("Mock ad " + mockCount + " auto-closed by mock player.");
-                handler.postDelayed(this, 1200);
-            }, 2000);
-        }
-    };
-
-    @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
-        buildUi();
-    }
-
-    @Override protected void onDestroy() {
-        mockRunning = false;
-        handler.removeCallbacksAndMessages(null);
-        super.onDestroy();
-    }
-
-    private int dp(int v) { return (int)(v * getResources().getDisplayMetrics().density); }
-
-    private void buildUi() {
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(22), dp(26), dp(22), dp(24));
-        root.setBackgroundColor(Color.rgb(13, 18, 30));
-        scroll.addView(root);
-
-        TextView title = new TextView(this);
-        title.setText("UNITY ADS\nTEST TOOL");
-        title.setTextSize(27);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setTextColor(Color.WHITE);
-        root.addView(title);
-
-        TextView note = new TextView(this);
-        note.setText("SDK integration testing • Test Mode is always ON");
-        note.setTextColor(Color.rgb(90, 210, 170));
-        note.setTextSize(14);
-        note.setPadding(0, dp(8), 0, dp(22));
-        root.addView(note);
-
-        addLabel(root, "UNITY GAME ID");
-        gameIdInput = input(root, "Paste your Android Game ID");
-        addLabel(root, "AD UNIT ID");
-        adUnitInput = input(root, "Paste your Ad Unit ID");
-
-        status = new TextView(this);
-        status.setText("Status: Not initialized");
-        status.setTextColor(Color.WHITE);
-        status.setTextSize(15);
-        status.setPadding(0, dp(20), 0, dp(14));
-        root.addView(status);
-
-        permissionStatus = new TextView(this);
-        permissionStatus.setTextColor(Color.rgb(180, 220, 230));
-        permissionStatus.setTextSize(13);
-        permissionStatus.setPadding(0, dp(14), 0, dp(4));
-        root.addView(permissionStatus);
-        accessibilityButton = button("OPEN ACCESSIBILITY SETTINGS", root);
-        accessibilityButton.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        screenCaptureButton = button("REQUEST SCREEN CAPTURE PERMISSION", root);
-        screenCaptureButton.setOnClickListener(v -> requestScreenCapture());
-        updatePermissionStatus();
-
-        initButton = button("INITIALIZE UNITY TEST SDK", root);
-        initButton.setOnClickListener(v -> initializeAds());
-
-        loadButton = button("LOAD ONE TEST AD", root);
-        loadButton.setEnabled(false);
-        loadButton.setOnClickListener(v -> loadAd());
-
-        showButton = button("SHOW ONE TEST AD", root);
-        showButton.setEnabled(false);
-        showButton.setOnClickListener(v -> showAd());
-
-        mockButton = button("START MOCK AUTO-CLOSE CYCLE", root);
-        mockButton.setOnClickListener(v -> startMockCycle());
-
-        stopButton = button("STOP MOCK CYCLE", root);
-        stopButton.setEnabled(false);
-        stopButton.setOnClickListener(v -> stopMockCycle());
-
-        countsView = new TextView(this);
-        countsView.setTextColor(Color.WHITE);
-        countsView.setTextSize(14);
-        countsView.setPadding(0, dp(18), 0, dp(8));
-        countsView.setText("Completed: 0    Skipped: 0    Failed: 0    Mock: 0");
-        root.addView(countsView);
-
-        TextView logTitle = new TextView(this);
-        logTitle.setText("ACTIVITY LOG");
-        logTitle.setTextColor(Color.LTGRAY);
-        logTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        logTitle.setPadding(0, dp(14), 0, dp(8));
-        root.addView(logTitle);
-
-        log = new TextView(this);
-        log.setTextColor(Color.rgb(205, 215, 225));
-        log.setTextSize(12);
-        log.setBackgroundColor(Color.rgb(25, 32, 43));
-        log.setPadding(dp(12), dp(12), dp(12), dp(12));
-        log.setText("Ready. Initialize SDK for one real test-ad session, or run Mock Auto-Close.\n");
-        root.addView(log);
-
-        TextView disclaimer = new TextView(this);
-        disclaimer.setTextColor(Color.LTGRAY);
-        disclaimer.setTextSize(11);
-        disclaimer.setPadding(0, dp(18), 0, 0);
-        disclaimer.setText("TEST MODE ONLY. Real ads are loaded and shown only by the Unity Ads SDK, one session at a time. The SDK controls presentation and closure. Mock mode simulates Play → Auto-Close → Next without displaying or clicking real ads.");
-        root.addView(disclaimer);
+    @Override public void onCreate(Bundle b){super.onCreate(b);buildUi();setStatus("READY","Enter your Android Game ID and Ad Unit ID.",CYAN);}
+    @Override protected void onDestroy(){cycleRunning=false;handler.removeCallbacksAndMessages(null);super.onDestroy();}
+    private int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
+    private GradientDrawable bg(int color,int radius,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
+    private TextView label(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
+    private LinearLayout panel(LinearLayout root,int marginTop){LinearLayout p=new LinearLayout(this);p.setOrientation(1);p.setPadding(dp(16),dp(16),dp(16),dp(16));p.setBackground(bg(PANEL,18,Color.rgb(34,49,75)));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(marginTop);root.addView(p,lp);return p;}
+    private Button button(String s,int color,int fg){Button b=new Button(this);b.setText(s);b.setTextSize(12);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setTextColor(fg);b.setAllCaps(false);b.setBackground(bg(color,13,0));b.setStateListAnimator(null);return b;}
+    private EditText field(String hint){EditText e=new EditText(this);e.setSingleLine(true);e.setTextSize(14);e.setTextColor(TEXT);e.setHintTextColor(MUTED);e.setHint(hint);e.setPadding(dp(12),0,dp(12),0);e.setBackground(bg(Color.rgb(10,17,31),11,Color.rgb(50,70,100)));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(48));p.topMargin=dp(6);e.setLayoutParams(p);return e;}
+    private void buildUi(){
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
+        LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(20),dp(24),dp(20),dp(28));scroll.addView(root);
+        LinearLayout brand=new LinearLayout(this);brand.setGravity(Gravity.CENTER_VERTICAL);
+        TextView icon=label("U",24,BG,true);icon.setGravity(Gravity.CENTER);icon.setBackground(bg(CYAN,14,0));brand.addView(icon,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        LinearLayout name=new LinearLayout(this);name.setOrientation(1);name.setPadding(dp(12),0,0,0);name.addView(label("UNITY LAB",11,CYAN,true));name.addView(label("ADS CONTROL CENTER",16,TEXT,true));brand.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        TextView badge=label("TEST MODE",10,GREEN,true);badge.setPadding(dp(9),dp(7),dp(9),dp(7));badge.setBackground(bg(Color.rgb(18,57,54),20,Color.rgb(36,116,100)));brand.addView(badge);root.addView(brand);
+        TextView title=label("Ad Session\nDashboard",30,TEXT,true);title.setPadding(0,dp(25),0,dp(6));root.addView(title);root.addView(label("Repeatable Unity SDK checks using test inventory.",13,MUTED,false));
+        LinearLayout stat=panel(root,18);stat.addView(label("SESSION STATUS",10,MUTED,true));statusText=label("READY",13,CYAN,true);statusText.setPadding(0,dp(8),0,0);stat.addView(statusText);statusDetail=label("Enter your IDs to configure a test session.",12,TEXT,false);statusDetail.setPadding(0,dp(5),0,0);stat.addView(statusDetail);countdownText=label("NO ACTIVE SESSION",11,MUTED,true);countdownText.setPadding(0,dp(12),0,0);stat.addView(countdownText);
+        LinearLayout stats=new LinearLayout(this);stats.setOrientation(0);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.topMargin=dp(12);root.addView(stats,sp);shownText=statTile(stats,"ADS SHOWN",CYAN);completeText=statTile(stats,"COMPLETED",GREEN);errorText=statTile(stats,"ERRORS",RED);
+        LinearLayout cfg=panel(root,14);cfg.addView(label("UNITY PROJECT",14,TEXT,true));TextView hint=label("Paste the Android IDs from your Unity Dashboard.",12,MUTED,false);hint.setPadding(0,dp(5),0,dp(12));cfg.addView(hint);
+        cfg.addView(label("ANDROID GAME ID",10,MUTED,true));gameIdField=field("Paste Game ID");cfg.addView(gameIdField);
+        TextView adLabel=label("REWARDED AD UNIT ID",10,MUTED,true);adLabel.setPadding(0,dp(12),0,0);cfg.addView(adLabel);adUnitField=field("Paste Ad Unit ID");cfg.addView(adUnitField);
+        startButton=button("START TEST SESSION",CYAN,BG);LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(52));bp.topMargin=dp(16);cfg.addView(startButton,bp);startButton.setOnClickListener(v->startCycle());
+        stopButton=button("STOP SESSION",Color.rgb(65,40,62),Color.rgb(255,160,183));LinearLayout.LayoutParams xp=new LinearLayout.LayoutParams(-1,dp(48));xp.topMargin=dp(8);cfg.addView(stopButton,xp);stopButton.setEnabled(false);stopButton.setAlpha(.45f);stopButton.setOnClickListener(v->stopCycle("Session stopped by user."));
+        LinearLayout manual=panel(root,14);manual.addView(label("MANUAL SDK CHECK",13,TEXT,true));TextView mh=label("Load or show one test ad without a repeat session.",12,MUTED,false);mh.setPadding(0,dp(5),0,dp(9));manual.addView(mh);
+        loadButton=button("LOAD ONE TEST AD",PURPLE,Color.WHITE);manual.addView(loadButton,new LinearLayout.LayoutParams(-1,dp(44)));loadButton.setOnClickListener(v->manualLoad());
+        showButton=button("SHOW LOADED TEST AD",Color.rgb(47,64,94),TEXT);LinearLayout.LayoutParams sh=new LinearLayout.LayoutParams(-1,dp(44));sh.topMargin=dp(8);manual.addView(showButton,sh);showButton.setEnabled(false);showButton.setAlpha(.45f);showButton.setOnClickListener(v->showAd(false));
+        LinearLayout logs=panel(root,14);logs.addView(label("ACTIVITY LOG",13,TEXT,true));logText=label("• App ready. Test Mode is locked ON.\n",11,MUTED,false);logText.setPadding(0,dp(9),0,0);logs.addView(logText);
+        TextView foot=label("TEST INVENTORY ONLY  •  NO AD CLICKS  •  NO PRODUCTION REVENUE",9,MUTED,true);foot.setGravity(Gravity.CENTER);foot.setPadding(0,dp(17),0,0);root.addView(foot);
         setContentView(scroll);
     }
-
-    private void addLabel(LinearLayout root, String value) {
-        TextView t = new TextView(this);
-        t.setText(value); t.setTextColor(Color.LTGRAY); t.setTextSize(12);
-        t.setPadding(0, dp(10), 0, dp(6)); root.addView(t);
-    }
-
-    private EditText input(LinearLayout root, String hint) {
-        EditText e = new EditText(this);
-        e.setSingleLine(true); e.setTextColor(Color.WHITE);
-        e.setHintTextColor(Color.GRAY); e.setHint(hint);
-        e.setPadding(dp(12), dp(8), dp(12), dp(8));
-        e.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(90, 150, 190)));
-        root.addView(e, new LinearLayout.LayoutParams(-1, dp(52)));
-        return e;
-    }
-
-    private Button button(String label, LinearLayout root) {
-        Button b = new Button(this); b.setText(label); b.setAllCaps(false);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(52));
-        p.topMargin = dp(10); root.addView(b, p); return b;
-    }
-
-    private void setStatus(String s) { status.setText("Status: " + s); }
-    private void append(String s) { log.append("• " + s + "\n"); }
-    private String gameId() { return gameIdInput.getText().toString().trim(); }
-    private String adUnit() { return adUnitInput.getText().toString().trim(); }
-
-    @Override protected void onResume() {
-        super.onResume();
-        if (permissionStatus != null) updatePermissionStatus();
-    }
-
-    private void updatePermissionStatus() {
-        AccessibilityManager manager = (AccessibilityManager) getSystemService(Context.ACCESSIBILITY_SERVICE);
-        boolean enabled = false;
-        if (manager != null) {
-            String ownId = getPackageName() + "/" + PermissionStatusAccessibilityService.class.getName();
-            for (AccessibilityServiceInfo info : manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
-                if (ownId.equals(info.getId())) enabled = true;
-            }
-        }
-        permissionStatus.setText("PERMISSIONS\nAccessibility: " + (enabled ? "ON" : "OFF")
-                + "\nScreen capture: " + (screenCaptureApproved ? "APPROVED (this session)" : "NOT APPROVED")
-                + "\nAccessibility is status-only; it does not inspect or click ads.");
-    }
-
-    private void requestScreenCapture() {
-        MediaProjectionManager manager = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-        if (manager != null) startActivityForResult(manager.createScreenCaptureIntent(), SCREEN_CAPTURE_REQUEST);
-    }
-
-    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == SCREEN_CAPTURE_REQUEST) {
-            screenCaptureApproved = resultCode == RESULT_OK && data != null;
-            updatePermissionStatus();
-            append(screenCaptureApproved ? "Screen capture permission approved for this session." : "Screen capture permission was not granted.");
-        }
-    }
-
-    private void initializeAds() {
-        if (initialized || initializing) {
-            setStatus(initialized ? "SDK already initialized" : "Initialization in progress");
-            return;
-        }
-        if (gameId().isEmpty()) { setStatus("Enter Game ID first"); return; }
-        initializing = true;
-        initButton.setEnabled(false);
-        setStatus("Initializing in TEST MODE…");
-        UnityAds.initialize(getApplicationContext(), gameId(), true, new IUnityAdsInitializationListener() {
-            @Override public void onInitializationComplete() {
-                runOnUiThread(() -> {
-                    initializing = false;
-                    initialized = true;
-                    initButton.setEnabled(true);
-                    loadButton.setEnabled(true);
-                    setStatus("Initialized • TEST MODE ON");
-                    append("Unity Ads initialized successfully in test mode.");
-                });
-            }
-            @Override public void onInitializationFailed(UnityAds.UnityAdsInitializationError error, String message) {
-                runOnUiThread(() -> {
-                    initializing = false;
-                    initButton.setEnabled(true);
-                    setStatus("Initialization failed: " + message);
-                    append("Init error: " + error + " / " + message);
-                });
-            }
-        });
-    }
-
-    private void loadAd() {
-        if (!initialized) { setStatus("Initialize SDK first"); return; }
-        if (adUnit().isEmpty()) { setStatus("Enter Ad Unit ID first"); return; }
-        adLoaded = false;
-        loadButton.setEnabled(false);
-        showButton.setEnabled(false);
-        setStatus("Loading one test ad…");
-        UnityAds.load(adUnit(), new UnityAdsLoadOptions(), new IUnityAdsLoadListener() {
-            @Override public void onUnityAdsAdLoaded(String placementId) {
-                runOnUiThread(() -> {
-                    adLoaded = true;
-                    loadButton.setEnabled(true);
-                    showButton.setEnabled(true);
-                    setStatus("Test ad loaded");
-                    append("Loaded ad unit: " + placementId);
-                });
-            }
-            @Override public void onUnityAdsFailedToLoad(String placementId, UnityAds.UnityAdsLoadError error, String message) {
-                runOnUiThread(() -> {
-                    adLoaded = false;
-                    failed++;
-                    updateCounts();
-                    loadButton.setEnabled(true);
-                    setStatus("Load failed: " + message);
-                    append("Load error: " + error + " / " + message);
-                });
-            }
-        });
-    }
-
-    private void showAd() {
-        if (!adLoaded || adShowing) { setStatus("No loaded test ad available"); return; }
-        adLoaded = false;
-        adShowing = true;
-        showButton.setEnabled(false);
-        loadButton.setEnabled(false);
-        setStatus("Showing test ad…");
-        UnityAds.show(this, adUnit(), new UnityAdsShowOptions(), new IUnityAdsShowListener() {
-            @Override public void onUnityAdsShowFailure(String placementId, UnityAds.UnityAdsShowError error, String message) {
-                runOnUiThread(() -> {
-                    adShowing = false;
-                    failed++;
-                    updateCounts();
-                    loadButton.setEnabled(true);
-                    setStatus("Show failed: " + message);
-                    append("Show error: " + error + " / " + message);
-                });
-            }
-            @Override public void onUnityAdsShowStart(String placementId) {
-                runOnUiThread(() -> { setStatus("Test ad is playing"); append("Ad started: " + placementId); });
-            }
-            @Override public void onUnityAdsShowClick(String placementId) {
-                runOnUiThread(() -> append("SDK reported ad click callback."));
-            }
-            @Override public void onUnityAdsShowComplete(String placementId, UnityAds.UnityAdsShowCompletionState state) {
-                runOnUiThread(() -> {
-                    adShowing = false;
-                    if (state == UnityAds.UnityAdsShowCompletionState.COMPLETED) completed++; else skipped++;
-                    updateCounts();
-                    loadButton.setEnabled(true);
-                    setStatus("Ad show ended • " + state);
-                    append("Unity SDK reported show completion state: " + state);
-                });
-            }
-        });
-    }
-
-    private void startMockCycle() {
-        if (mockRunning) return;
-        mockRunning = true;
-        mockCount = 0;
-        mockButton.setEnabled(false);
-        stopButton.setEnabled(true);
-        setStatus("Mock auto-close cycle running");
-        append("Mock cycle started. No real ads are displayed or clicked.");
-        handler.post(mockCycle);
-    }
-
-    private void stopMockCycle() {
-        mockRunning = false;
-        handler.removeCallbacks(mockCycle);
-        mockButton.setEnabled(true);
-        stopButton.setEnabled(false);
-        setStatus("Mock cycle stopped");
-        append("Mock cycle stopped by user.");
-        updateCounts();
-    }
-
-    private void updateCounts() {
-        countsView.setText("Completed: " + completed + "    Skipped: " + skipped + "    Failed: " + failed + "    Mock: " + mockCount);
-    }
+    private TextView statTile(LinearLayout row,String title,int accent){LinearLayout tile=new LinearLayout(this);tile.setOrientation(1);tile.setPadding(dp(10),dp(12),dp(5),dp(12));tile.setBackground(bg(PANEL,14,Color.rgb(34,49,75)));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);if(row.getChildCount()>0)p.leftMargin=dp(7);row.addView(tile,p);tile.addView(label(title,9,MUTED,true));TextView val=label("0",22,accent,true);val.setPadding(0,dp(5),0,0);tile.addView(val);return val;}
+    private void setStatus(String s,String detail,int color){statusText.setText(s);statusText.setTextColor(color);statusDetail.setText(detail);}
+    private void log(String s){logText.append("• "+s+"\n");}
+    private String gameId(){return gameIdField.getText().toString().trim();}
+    private String adUnit(){return adUnitField.getText().toString().trim();}
+    private boolean validate(){if(gameId().isEmpty()){setStatus("GAME ID REQUIRED","Paste your Android Game ID first.",RED);return false;}if(adUnit().isEmpty()){setStatus("AD UNIT REQUIRED","Paste your Rewarded Ad Unit ID first.",RED);return false;}return true;}
+    private void startCycle(){if(cycleRunning||initializing||showing||!validate())return;currentGameId=gameId();currentAdUnit=adUnit();cycleRunning=true;startButton.setEnabled(false);startButton.setAlpha(.45f);stopButton.setEnabled(true);stopButton.setAlpha(1f);setStatus("STARTING TEST SESSION","Initializing Unity Ads with Test Mode enabled.",CYAN);log("Test session started. Test Mode ON.");initializeSdk();}
+    private void stopCycle(String why){cycleRunning=false;handler.removeCallbacks(nextAd);startButton.setEnabled(true);startButton.setAlpha(1f);stopButton.setEnabled(false);stopButton.setAlpha(.45f);countdownText.setText("SESSION INACTIVE");setStatus("STOPPED",why,MUTED);log(why);}
+    private void manualLoad(){if(!validate()||initializing||showing)return;currentGameId=gameId();currentAdUnit=adUnit();if(initialized)loadAd(false);else initializeSdk();}
+    private void initializeSdk(){if(initialized){if(cycleRunning)loadAd(true);else loadAd(false);return;}if(initializing)return;initializing=true;UnityAds.initialize(getApplicationContext(),currentGameId,true,new IUnityAdsInitializationListener(){
+        @Override public void onInitializationComplete(){runOnUiThread(()->{initializing=false;initialized=true;log("Unity SDK initialized (Test Mode ON).");if(cycleRunning)loadAd(true);else setStatus("SDK INITIALIZED","Ready to load one test ad.",GREEN);});}
+        @Override public void onInitializationFailed(UnityAds.UnityAdsInitializationError e,String msg){runOnUiThread(()->{initializing=false;errors++;updateStats();log("Initialization failed: "+e+" — "+msg);if(cycleRunning)stopCycle("Initialization failed. Check IDs and connection.");else setStatus("INIT ERROR",msg,RED);});}
+    });}
+    private void loadAd(boolean autoShow){if(!initialized||currentAdUnit.isEmpty())return;loaded=false;loadButton.setEnabled(false);showButton.setEnabled(false);setStatus("LOADING TEST AD","Requesting test inventory from Unity Ads.",PURPLE);UnityAds.load(currentAdUnit,new UnityAdsLoadOptions(),new IUnityAdsLoadListener(){
+        @Override public void onUnityAdsAdLoaded(String placement){runOnUiThread(()->{loaded=true;loadButton.setEnabled(true);showButton.setEnabled(true);showButton.setAlpha(1f);log("Test ad loaded: "+placement);setStatus("TEST AD READY","Ad loaded successfully.",GREEN);if(autoShow&&cycleRunning)showAd(true);});}
+        @Override public void onUnityAdsFailedToLoad(String placement,UnityAds.UnityAdsLoadError e,String msg){runOnUiThread(()->{loaded=false;errors++;updateStats();loadButton.setEnabled(true);log("Load failed: "+e+" — "+msg);if(autoShow&&cycleRunning)stopCycle("Test ad failed to load. Check the Ad Unit ID.");else setStatus("LOAD ERROR",msg,RED);});}
+    });}
+    private void showAd(boolean repeat){if(!loaded||showing)return;loaded=false;showing=true;showButton.setEnabled(false);showButton.setAlpha(.45f);loadButton.setEnabled(false);setStatus("TEST AD ON SCREEN","Use the ad's own SDK controls to close or complete it.",CYAN);UnityAds.show(this,currentAdUnit,new UnityAdsShowOptions(),new IUnityAdsShowListener(){
+        @Override public void onUnityAdsShowFailure(String placement,UnityAds.UnityAdsShowError e,String msg){runOnUiThread(()->{showing=false;errors++;updateStats();loadButton.setEnabled(true);log("Show failed: "+e+" — "+msg);if(repeat&&cycleRunning)stopCycle("Unity SDK could not show the test ad.");else setStatus("SHOW ERROR",msg,RED);});}
+        @Override public void onUnityAdsShowStart(String placement){runOnUiThread(()->{shown++;updateStats();log("Test ad presented: "+placement);setStatus("TEST AD PLAYING","The Unity Ads SDK controls the ad presentation.",CYAN);});}
+        @Override public void onUnityAdsShowClick(String placement){runOnUiThread(()->log("SDK click callback received; no click automation is used."));}
+        @Override public void onUnityAdsShowComplete(String placement,UnityAds.UnityAdsShowCompletionState state){runOnUiThread(()->{showing=false;if(state==UnityAds.UnityAdsShowCompletionState.COMPLETED)completed++;updateStats();loadButton.setEnabled(true);log("Ad ended. SDK completion state: "+state);if(repeat&&cycleRunning)countdown();else setStatus("AD SESSION ENDED","You can load another single test ad.",GREEN);});}
+    });}
+    private void countdown(){if(!cycleRunning)return;setStatus("NEXT TEST AD IN 3s","Previous test ad ended. Preparing the next test request.",CYAN);countdownText.setText("3");handler.postDelayed(()->{if(!cycleRunning)return;countdownText.setText("2");handler.postDelayed(()->{if(!cycleRunning)return;countdownText.setText("1");handler.postDelayed(nextAd,1000);},1000);},1000);}
+    private void updateStats(){shownText.setText(String.valueOf(shown));completeText.setText(String.valueOf(completed));errorText.setText(String.valueOf(errors));}
 }
