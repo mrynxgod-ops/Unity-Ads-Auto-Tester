@@ -23,24 +23,22 @@ import com.unity3d.ads.IUnityAdsShowListener;
 public class MainActivity extends Activity {
     private EditText gameIdInput, adUnitInput;
     private TextView status, log, countsView;
-    private Button loadButton, showButton, startButton, stopButton;
-    private boolean initialized = false, initializing = false, adLoaded = false;
-    private boolean autoRunning = false, adShowing = false;
+    private Button initButton, loadButton, showButton, mockButton, stopButton;
+    private boolean initialized = false, initializing = false, adLoaded = false, adShowing = false;
+    private boolean mockRunning = false;
     private int completed = 0, skipped = 0, failed = 0, mockCount = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable nextCycle = () -> {
-        if (autoRunning && !adShowing) loadAd();
-    };
-    private final Runnable mockPlay = new Runnable() {
+
+    private final Runnable mockCycle = new Runnable() {
         @Override public void run() {
-            if (!autoRunning) return;
+            if (!mockRunning) return;
             setStatus("Mock Ad Playing…");
             append("Mock ad " + (mockCount + 1) + " started (simulation only).");
             handler.postDelayed(() -> {
-                if (!autoRunning) return;
+                if (!mockRunning) return;
                 mockCount++;
                 setStatus("Mock Ad Auto-Closed • simulation");
-                append("Mock ad " + mockCount + " auto-closed by the mock player.");
+                append("Mock ad " + mockCount + " auto-closed by mock player.");
                 handler.postDelayed(this, 1200);
             }, 2000);
         }
@@ -52,7 +50,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        autoRunning = false;
+        mockRunning = false;
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
@@ -68,14 +66,14 @@ public class MainActivity extends Activity {
         scroll.addView(root);
 
         TextView title = new TextView(this);
-        title.setText("UNITY ADS\\nTEST TOOL");
+        title.setText("UNITY ADS\nTEST TOOL");
         title.setTextSize(27);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setTextColor(Color.WHITE);
         root.addView(title);
 
         TextView note = new TextView(this);
-        note.setText("Automated integration testing • Test Mode is always ON");
+        note.setText("SDK integration testing • Test Mode is always ON");
         note.setTextColor(Color.rgb(90, 210, 170));
         note.setTextSize(14);
         note.setPadding(0, dp(8), 0, dp(22));
@@ -93,29 +91,29 @@ public class MainActivity extends Activity {
         status.setPadding(0, dp(20), 0, dp(14));
         root.addView(status);
 
-        startButton = button("INITIALIZE UNITY TEST SDK", root);
-        startButton.setOnClickListener(v -> startAutoTest());
+        initButton = button("INITIALIZE UNITY TEST SDK", root);
+        initButton.setOnClickListener(v -> initializeAds());
 
-        Button mockButton = button("START MOCK AUTO-CLOSE CYCLE", root);
-        mockButton.setOnClickListener(v -> startMockCycle());
-
-        stopButton = button("STOP TEST", root);
-        stopButton.setEnabled(false);
-        stopButton.setOnClickListener(v -> stopAutoTest());
-
-        loadButton = button("LOAD ONE TEST AD (MANUAL)", root);
+        loadButton = button("LOAD ONE TEST AD", root);
         loadButton.setEnabled(false);
         loadButton.setOnClickListener(v -> loadAd());
 
-        showButton = button("SHOW ONE TEST AD (MANUAL)", root);
+        showButton = button("SHOW ONE TEST AD", root);
         showButton.setEnabled(false);
         showButton.setOnClickListener(v -> showAd());
+
+        mockButton = button("START MOCK AUTO-CLOSE CYCLE", root);
+        mockButton.setOnClickListener(v -> startMockCycle());
+
+        stopButton = button("STOP MOCK CYCLE", root);
+        stopButton.setEnabled(false);
+        stopButton.setOnClickListener(v -> stopMockCycle());
 
         countsView = new TextView(this);
         countsView.setTextColor(Color.WHITE);
         countsView.setTextSize(14);
         countsView.setPadding(0, dp(18), 0, dp(8));
-        countsView.setText("Completed: 0    Skipped: 0    Failed: 0");
+        countsView.setText("Completed: 0    Skipped: 0    Failed: 0    Mock: 0");
         root.addView(countsView);
 
         TextView logTitle = new TextView(this);
@@ -130,14 +128,14 @@ public class MainActivity extends Activity {
         log.setTextSize(12);
         log.setBackgroundColor(Color.rgb(25, 32, 43));
         log.setPadding(dp(12), dp(12), dp(12), dp(12));
-        log.setText("Ready. Initialize the SDK for one real test-ad session, or run the mock cycle.\\n");
+        log.setText("Ready. Initialize SDK for one real test-ad session, or run Mock Auto-Close.\n");
         root.addView(log);
 
         TextView disclaimer = new TextView(this);
         disclaimer.setTextColor(Color.LTGRAY);
         disclaimer.setTextSize(11);
         disclaimer.setPadding(0, dp(18), 0, 0);
-        disclaimer.setText("TEST MODE ONLY. This tool tests Unity Ads integrated into this app through the SDK. It does not automate ads in other apps, click ad creatives, or force-close ad screens. The Unity Ads SDK controls ad presentation and closure. Repeated test playback may be limited by the SDK or test inventory.");
+        disclaimer.setText("TEST MODE ONLY. Real ads are loaded and shown only by the Unity Ads SDK, one session at a time. The SDK controls presentation and closure. Mock mode simulates Play → Auto-Close → Next without displaying or clicking real ads.");
         root.addView(disclaimer);
         setContentView(scroll);
     }
@@ -165,79 +163,56 @@ public class MainActivity extends Activity {
     }
 
     private void setStatus(String s) { status.setText("Status: " + s); }
-    private void append(String s) { log.append("• " + s + "\\n"); }
+    private void append(String s) { log.append("• " + s + "\n"); }
     private String gameId() { return gameIdInput.getText().toString().trim(); }
     private String adUnit() { return adUnitInput.getText().toString().trim(); }
 
-    private void startAutoTest() {
-        if (autoRunning || initializing) return;
-        if (gameId().isEmpty() || adUnit().isEmpty()) {
-            setStatus("Enter both Game ID and Ad Unit ID first");
+    private void initializeAds() {
+        if (initialized || initializing) {
+            setStatus(initialized ? "SDK already initialized" : "Initialization in progress");
             return;
         }
-        autoRunning = true;
-        startButton.setEnabled(false);
-        stopButton.setEnabled(true);
-        loadButton.setEnabled(false);
-        showButton.setEnabled(false);
-        append("Automatic TEST MODE cycle started.");
-        if (initialized) {
-            setStatus("Auto test running • loading first test ad");
-            loadAd();
-        } else {
-            initializeAds();
-        }
-    }
-
-    private void stopAutoTest() {
-        autoRunning = false;
-        handler.removeCallbacks(nextCycle);
-        startButton.setEnabled(true);
-        stopButton.setEnabled(false);
-        setStatus("Auto test stopped");
-        append("Stopped by user. No further test ads will be loaded or shown.");
-    }
-
-    private void initializeAds() {
         if (gameId().isEmpty()) { setStatus("Enter Game ID first"); return; }
-        if (initializing) return;
         initializing = true;
+        initButton.setEnabled(false);
         setStatus("Initializing in TEST MODE…");
         UnityAds.initialize(getApplicationContext(), gameId(), true, new IUnityAdsInitializationListener() {
             @Override public void onInitializationComplete() {
                 runOnUiThread(() -> {
                     initializing = false;
                     initialized = true;
+                    initButton.setEnabled(true);
+                    loadButton.setEnabled(true);
                     setStatus("Initialized • TEST MODE ON");
                     append("Unity Ads initialized successfully in test mode.");
-                    startButton.setEnabled(true);\n                    loadButton.setEnabled(true);
                 });
             }
             @Override public void onInitializationFailed(UnityAds.UnityAdsInitializationError error, String message) {
                 runOnUiThread(() -> {
                     initializing = false;
+                    initButton.setEnabled(true);
                     setStatus("Initialization failed: " + message);
                     append("Init error: " + error + " / " + message);
-                    startButton.setEnabled(true);\n                    if (autoRunning) stopAutoTest();
                 });
             }
         });
     }
 
     private void loadAd() {
-        if (!initialized) { setStatus("Initialize first"); return; }
-        if (adUnit().isEmpty()) { setStatus("Enter Ad Unit ID first"); if (autoRunning) stopAutoTest(); return; }
+        if (!initialized) { setStatus("Initialize SDK first"); return; }
+        if (adUnit().isEmpty()) { setStatus("Enter Ad Unit ID first"); return; }
         adLoaded = false;
-        showButton.setEnabled(false);
         loadButton.setEnabled(false);
-        setStatus(autoRunning ? "Loading next TEST ad…" : "Loading test ad…");
+        showButton.setEnabled(false);
+        setStatus("Loading one test ad…");
         UnityAds.load(adUnit(), new UnityAdsLoadOptions(), new IUnityAdsLoadListener() {
             @Override public void onUnityAdsAdLoaded(String placementId) {
                 runOnUiThread(() -> {
                     adLoaded = true;
+                    loadButton.setEnabled(true);
+                    showButton.setEnabled(true);
                     setStatus("Test ad loaded");
                     append("Loaded ad unit: " + placementId);
-                    if (autoRunning) showAd(); else showButton.setEnabled(true);
                 });
             }
             @Override public void onUnityAdsFailedToLoad(String placementId, UnityAds.UnityAdsLoadError error, String message) {
@@ -245,15 +220,9 @@ public class MainActivity extends Activity {
                     adLoaded = false;
                     failed++;
                     updateCounts();
+                    loadButton.setEnabled(true);
                     setStatus("Load failed: " + message);
                     append("Load error: " + error + " / " + message);
-                    if (autoRunning) {
-                        append("Retrying in 10 seconds if test mode remains active.");
-                        handler.removeCallbacks(nextCycle);
-                        handler.postDelayed(nextCycle, 10000);
-                    } else {
-                        loadButton.setEnabled(true);
-                    }
                 });
             }
         });
@@ -272,15 +241,9 @@ public class MainActivity extends Activity {
                     adShowing = false;
                     failed++;
                     updateCounts();
+                    loadButton.setEnabled(true);
                     setStatus("Show failed: " + message);
                     append("Show error: " + error + " / " + message);
-                    if (autoRunning) {
-                        append("Retrying in 10 seconds.");
-                        handler.removeCallbacks(nextCycle);
-                        handler.postDelayed(nextCycle, 10000);
-                    } else {
-                        loadButton.setEnabled(true);
-                    }
                 });
             }
             @Override public void onUnityAdsShowStart(String placementId) {
@@ -294,21 +257,36 @@ public class MainActivity extends Activity {
                     adShowing = false;
                     if (state == UnityAds.UnityAdsShowCompletionState.COMPLETED) completed++; else skipped++;
                     updateCounts();
-                    setStatus("Ad closed by SDK • " + state);
-                    append("Ad closed by Unity SDK with state: " + state);
-                    if (autoRunning) {
-                        setStatus("Next test ad in 3 seconds…");
-                        handler.removeCallbacks(nextCycle);
-                        handler.postDelayed(nextCycle, 3000);
-                    } else {
-                        loadButton.setEnabled(true);
-                    }
+                    loadButton.setEnabled(true);
+                    setStatus("Ad show ended • " + state);
+                    append("Unity SDK reported show completion state: " + state);
                 });
             }
         });
     }
 
+    private void startMockCycle() {
+        if (mockRunning) return;
+        mockRunning = true;
+        mockCount = 0;
+        mockButton.setEnabled(false);
+        stopButton.setEnabled(true);
+        setStatus("Mock auto-close cycle running");
+        append("Mock cycle started. No real ads are displayed or clicked.");
+        handler.post(mockCycle);
+    }
+
+    private void stopMockCycle() {
+        mockRunning = false;
+        handler.removeCallbacks(mockCycle);
+        mockButton.setEnabled(true);
+        stopButton.setEnabled(false);
+        setStatus("Mock cycle stopped");
+        append("Mock cycle stopped by user.");
+        updateCounts();
+    }
+
     private void updateCounts() {
-        countsView.setText("Completed: " + completed + "    Skipped: " + skipped + "    Failed: " + failed);
+        countsView.setText("Completed: " + completed + "    Skipped: " + skipped + "    Failed: " + failed + "    Mock: " + mockCount);
     }
 }
