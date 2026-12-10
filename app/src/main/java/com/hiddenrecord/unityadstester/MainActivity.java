@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
         status.setPadding(0, dp(20), 0, dp(14));
         root.addView(status);
 
-        startButton = button("START SELF CLICKING (TEST MODE)", root);
+        startButton = button("START AUTO TEST CYCLE (TEST MODE)", root);
         startButton.setOnClickListener(v -> startAutoTest());
 
         stopButton = button("STOP TEST", root);
