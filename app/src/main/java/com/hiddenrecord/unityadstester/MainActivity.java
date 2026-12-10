@@ -26,10 +26,24 @@ public class MainActivity extends Activity {
     private Button loadButton, showButton, startButton, stopButton;
     private boolean initialized = false, initializing = false, adLoaded = false;
     private boolean autoRunning = false, adShowing = false;
-    private int completed = 0, skipped = 0, failed = 0;
+    private int completed = 0, skipped = 0, failed = 0, mockCount = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable nextCycle = () -> {
         if (autoRunning && !adShowing) loadAd();
+    };
+    private final Runnable mockPlay = new Runnable() {
+        @Override public void run() {
+            if (!autoRunning) return;
+            setStatus("Mock Ad Playing…");
+            append("Mock ad " + (mockCount + 1) + " started (simulation only).");
+            handler.postDelayed(() -> {
+                if (!autoRunning) return;
+                mockCount++;
+                setStatus("Mock Ad Auto-Closed • simulation");
+                append("Mock ad " + mockCount + " auto-closed by the mock player.");
+                handler.postDelayed(this, 1200);
+            }, 2000);
+        }
     };
 
     @Override public void onCreate(Bundle state) {
@@ -79,8 +93,11 @@ public class MainActivity extends Activity {
         status.setPadding(0, dp(20), 0, dp(14));
         root.addView(status);
 
-        startButton = button("START AUTO TEST CYCLE (TEST MODE)", root);
+        startButton = button("INITIALIZE UNITY TEST SDK", root);
         startButton.setOnClickListener(v -> startAutoTest());
+
+        Button mockButton = button("START MOCK AUTO-CLOSE CYCLE", root);
+        mockButton.setOnClickListener(v -> startMockCycle());
 
         stopButton = button("STOP TEST", root);
         stopButton.setEnabled(false);
@@ -113,7 +130,7 @@ public class MainActivity extends Activity {
         log.setTextSize(12);
         log.setBackgroundColor(Color.rgb(25, 32, 43));
         log.setPadding(dp(12), dp(12), dp(12), dp(12));
-        log.setText("Ready. Enter IDs and tap Start Self Clicking.\\n");
+        log.setText("Ready. Initialize the SDK for one real test-ad session, or run the mock cycle.\\n");
         root.addView(log);
 
         TextView disclaimer = new TextView(this);
@@ -193,7 +210,7 @@ public class MainActivity extends Activity {
                     initialized = true;
                     setStatus("Initialized • TEST MODE ON");
                     append("Unity Ads initialized successfully in test mode.");
-                    if (autoRunning) loadAd(); else loadButton.setEnabled(true);
+                    startButton.setEnabled(true);\n                    loadButton.setEnabled(true);
                 });
             }
             @Override public void onInitializationFailed(UnityAds.UnityAdsInitializationError error, String message) {
@@ -201,7 +218,7 @@ public class MainActivity extends Activity {
                     initializing = false;
                     setStatus("Initialization failed: " + message);
                     append("Init error: " + error + " / " + message);
-                    if (autoRunning) stopAutoTest();
+                    startButton.setEnabled(true);\n                    if (autoRunning) stopAutoTest();
                 });
             }
         });
