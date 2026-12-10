@@ -12,6 +12,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.content.res.ColorStateList;
+import android.content.Context;
+import android.content.Intent;
+import android.media.projection.MediaProjectionManager;
+import android.view.accessibility.AccessibilityManager;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.provider.Settings;
 
 import com.unity3d.ads.UnityAds;
 import com.unity3d.ads.UnityAdsLoadOptions;
@@ -23,7 +29,10 @@ import com.unity3d.ads.IUnityAdsShowListener;
 public class MainActivity extends Activity {
     private EditText gameIdInput, adUnitInput;
     private TextView status, log, countsView;
-    private Button initButton, loadButton, showButton, mockButton, stopButton;
+    private Button initButton, loadButton, showButton, mockButton, stopButton, accessibilityButton, screenCaptureButton;
+    private TextView permissionStatus;
+    private static final int SCREEN_CAPTURE_REQUEST = 7401;
+    private boolean screenCaptureApproved = false;
     private boolean initialized = false, initializing = false, adLoaded = false, adShowing = false;
     private boolean mockRunning = false;
     private int completed = 0, skipped = 0, failed = 0, mockCount = 0;
@@ -90,6 +99,17 @@ public class MainActivity extends Activity {
         status.setTextSize(15);
         status.setPadding(0, dp(20), 0, dp(14));
         root.addView(status);
+
+        permissionStatus = new TextView(this);
+        permissionStatus.setTextColor(Color.rgb(180, 220, 230));
+        permissionStatus.setTextSize(13);
+        permissionStatus.setPadding(0, dp(14), 0, dp(4));
+        root.addView(permissionStatus);
+        accessibilityButton = button("OPEN ACCESSIBILITY SETTINGS", root);
+        accessibilityButton.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        screenCaptureButton = button("REQUEST SCREEN CAPTURE PERMISSION", root);
+        screenCaptureButton.setOnClickListener(v -> requestScreenCapture());
+        updatePermissionStatus();
 
         initButton = button("INITIALIZE UNITY TEST SDK", root);
         initButton.setOnClickListener(v -> initializeAds());
@@ -166,6 +186,39 @@ public class MainActivity extends Activity {
     private void append(String s) { log.append("• " + s + "\n"); }
     private String gameId() { return gameIdInput.getText().toString().trim(); }
     private String adUnit() { return adUnitInput.getText().toString().trim(); }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (permissionStatus != null) updatePermissionStatus();
+    }
+
+    private void updatePermissionStatus() {
+        AccessibilityManager manager = (AccessibilityManager) getSystemService(Context.ACCESSIBILITY_SERVICE);
+        boolean enabled = false;
+        if (manager != null) {
+            String ownId = getPackageName() + "/" + PermissionStatusAccessibilityService.class.getName();
+            for (AccessibilityServiceInfo info : manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
+                if (ownId.equals(info.getId())) enabled = true;
+            }
+        }
+        permissionStatus.setText("PERMISSIONS\nAccessibility: " + (enabled ? "ON" : "OFF")
+                + "\nScreen capture: " + (screenCaptureApproved ? "APPROVED (this session)" : "NOT APPROVED")
+                + "\nAccessibility is status-only; it does not inspect or click ads.");
+    }
+
+    private void requestScreenCapture() {
+        MediaProjectionManager manager = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+        if (manager != null) startActivityForResult(manager.createScreenCaptureIntent(), SCREEN_CAPTURE_REQUEST);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == SCREEN_CAPTURE_REQUEST) {
+            screenCaptureApproved = resultCode == RESULT_OK && data != null;
+            updatePermissionStatus();
+            append(screenCaptureApproved ? "Screen capture permission approved for this session." : "Screen capture permission was not granted.");
+        }
+    }
 
     private void initializeAds() {
         if (initialized || initializing) {
